@@ -29,16 +29,16 @@ def custom_auth(request: httpx.Request):
         request.headers["Content-Length"] = str(len(body))
 
     aws4.sign_request(
-        service,
-        request.method,
-        str(request.url),
-        region,
-        request.headers,
-        body,
-        access_key_id,
-        secret_access_key,
-        dt,
-        CustomAuthSchema,
+        service_name=service,
+        method=request.method,
+        url=str(request.url),
+        region=region,
+        headers=request.headers,
+        content=body,
+        access_key_id=access_key_id,
+        secret_access_key=secret_access_key,
+        date=dt,
+        auth_schema=CustomAuthSchema,
     )
 
 

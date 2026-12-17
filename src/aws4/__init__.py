@@ -534,7 +534,8 @@ def validate_challenge(
         raise InvalidSignatureError(msg)
 
 
-def sign_request(  # noqa: PLR0913, PLR0917  # Public API: keyword-only parameters would be a breaking change.
+def sign_request(  # noqa: PLR0913  # Public API: signing inputs, all keyword-only.
+    *,
     service_name: str,
     method: str,
     url: str | URL,

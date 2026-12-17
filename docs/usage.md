@@ -51,15 +51,15 @@ def http_aws4_auth(request: httpx.Request):
         request.headers["Content-Length"] = str(len(body))
 
     aws4.sign_request(
-        service,
-        request.method,
-        request.url,
-        region,
-        request.headers,
-        body,
-        access_key_id,
-        secret_access_key,
-        dt,
+        service_name=service,
+        method=request.method,
+        url=request.url,
+        region=region,
+        headers=request.headers,
+        content=body,
+        access_key_id=access_key_id,
+        secret_access_key=secret_access_key,
+        date=dt,
     )
 
 with httpx.Client() as client:
