@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import typing as t
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 if t.TYPE_CHECKING:
     from httpx import Auth as HttpxAuth
@@ -35,7 +35,7 @@ class HttpxAWS4Auth(HttpxAuth):  # noqa: PLW1641
 
     def auth_flow(self, request: "httpx.Request") -> t.Generator["httpx.Request", "httpx.Response", None]:  # noqa: UP037
         """Update the request, with signed headers."""
-        dt = datetime.now(tz=timezone.utc)
+        dt = datetime.now(tz=UTC)
         request.headers[f"{self.schema.header_prefix}-date"] = aws4.to_amz_date(dt)
         request.headers["host"] = request.url.netloc.decode("utf-8")
 

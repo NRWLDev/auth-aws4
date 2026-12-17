@@ -10,7 +10,7 @@ maintainers = [
 ]
 license = "Apache-2.0"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 keywords = ["aws", "signing", "authorization"]
 classifiers = [
     "Development Status :: 1 - Planning",
@@ -21,10 +21,10 @@ classifiers = [
     "Topic :: Internet",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3",
 ]
 
@@ -153,7 +153,7 @@ source = ["src/aws4"]
 
 [tool.ruff]
 line-length = 120
-target-version = "py38"
+target-version = "py311"
 output-format = "concise"
 
 [tool.ruff.lint]

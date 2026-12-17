@@ -113,7 +113,7 @@ def _parse_key_date(headers: t.Mapping[str, str], prefix: str = "x-amz") -> str:
         raise MissingHeaderError(msg)
 
     header = parser.parse(key_date)
-    now = dt.datetime.now(dt.timezone.utc)
+    now = dt.datetime.now(dt.UTC)
     delta = (now - header).total_seconds()
     if abs(delta) > 5:  # noqa: PLR2004
         msg = "Replay/drift detected in date."
@@ -167,7 +167,7 @@ def _quote(
 
 def _to_utc(value: dt.datetime) -> dt.datetime:
     """Convert to UTC time if value is not naive."""
-    return value.astimezone(dt.timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+    return value.astimezone(dt.UTC).replace(tzinfo=None) if value.tzinfo else value
 
 
 def to_amz_date(value: dt.datetime) -> str:

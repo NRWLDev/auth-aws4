@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from unittest import mock
 
 import multidict
@@ -178,7 +178,7 @@ def test_sign_request():
         b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "AKIA0SYLV9QT8A6LKRD6",
         "r9RUbOHNG1tSugb4IVvmTKBbJ8D3XQnJqI_pEPYK",
-        datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=timezone.utc),
+        datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=UTC),
     )
 
     assert (
@@ -203,7 +203,7 @@ def test_sign_request_url_string():
         b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "AKIA0SYLV9QT8A6LKRD6",
         "r9RUbOHNG1tSugb4IVvmTKBbJ8D3XQnJqI_pEPYK",
-        datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=timezone.utc),
+        datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=UTC),
     )
 
     assert (
@@ -228,7 +228,7 @@ def test_sign_request_custom_algorithm():
         b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "AKIA0SYLV9QT8A6LKRD6",
         "r9RUbOHNG1tSugb4IVvmTKBbJ8D3XQnJqI_pEPYK",
-        datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=timezone.utc),
+        datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=UTC),
         auth_schema=aws4.AuthSchema("ABC4-HMAC-SHA256", "x-abc"),
     )
 
@@ -253,7 +253,7 @@ def test_sign_request_injects_content_sha256():
         b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "AKIA0SYLV9QT8A6LKRD6",
         "r9RUbOHNG1tSugb4IVvmTKBbJ8D3XQnJqI_pEPYK",
-        datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=timezone.utc),
+        datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=UTC),
     )
 
     assert (
