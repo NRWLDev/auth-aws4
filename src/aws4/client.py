@@ -44,16 +44,16 @@ class HttpxAWS4Auth(HttpxAuth):  # noqa: PLW1641
             request.headers["Content-Length"] = str(len(body))
 
         aws4.sign_request(
-            self.service,
-            str(request.method),
-            request.url,
-            self.region,
-            request.headers,
-            body,
-            self.key_pair.access_key_id,
-            self.key_pair.secret_access_key,
-            dt,
-            self.schema,
+            service_name=self.service,
+            method=str(request.method),
+            url=request.url,
+            region=self.region,
+            headers=request.headers,
+            content=body,
+            access_key_id=self.key_pair.access_key_id,
+            secret_access_key=self.key_pair.secret_access_key,
+            date=dt,
+            auth_schema=self.schema,
         )
 
         yield request

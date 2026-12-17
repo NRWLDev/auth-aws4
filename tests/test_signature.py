@@ -164,21 +164,21 @@ def test_generate_signing_key(secret_key, date, partition, service_name, expecte
 
 def test_sign_request():
     s = aws4.sign_request(
-        "s3",
-        "PUT",
-        mock.Mock(scheme="http", path="/signed", query=b""),
-        "us-east-1",
-        multidict.CIMultiDict(
+        service_name="s3",
+        method="PUT",
+        url=mock.Mock(scheme="http", path="/signed", query=b""),
+        region="us-east-1",
+        headers=multidict.CIMultiDict(
             [
                 ("host", "localhost:9004"),
                 ("x-amz-content-sha256", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
                 ("x-amz-date", "20230809T064301Z"),
             ],
         ),
-        b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "AKIA0SYLV9QT8A6LKRD6",
-        "r9RUbOHNG1tSugb4IVvmTKBbJ8D3XQnJqI_pEPYK",
-        datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=UTC),
+        content=b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        access_key_id="AKIA0SYLV9QT8A6LKRD6",
+        secret_access_key="r9RUbOHNG1tSugb4IVvmTKBbJ8D3XQnJqI_pEPYK",
+        date=datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=UTC),
     )
 
     assert (
@@ -189,21 +189,21 @@ def test_sign_request():
 
 def test_sign_request_url_string():
     s = aws4.sign_request(
-        "s3",
-        "PUT",
-        "http://localhost:9004/signed",
-        "us-east-1",
-        multidict.CIMultiDict(
+        service_name="s3",
+        method="PUT",
+        url="http://localhost:9004/signed",
+        region="us-east-1",
+        headers=multidict.CIMultiDict(
             [
                 ("host", "localhost:9004"),
                 ("x-amz-content-sha256", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
                 ("x-amz-date", "20230809T064301Z"),
             ],
         ),
-        b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "AKIA0SYLV9QT8A6LKRD6",
-        "r9RUbOHNG1tSugb4IVvmTKBbJ8D3XQnJqI_pEPYK",
-        datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=UTC),
+        content=b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        access_key_id="AKIA0SYLV9QT8A6LKRD6",
+        secret_access_key="r9RUbOHNG1tSugb4IVvmTKBbJ8D3XQnJqI_pEPYK",
+        date=datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=UTC),
     )
 
     assert (
@@ -214,21 +214,21 @@ def test_sign_request_url_string():
 
 def test_sign_request_custom_algorithm():
     s = aws4.sign_request(
-        "s3",
-        "PUT",
-        "http://localhost:9004/signed",
-        "us-east-1",
-        multidict.CIMultiDict(
+        service_name="s3",
+        method="PUT",
+        url="http://localhost:9004/signed",
+        region="us-east-1",
+        headers=multidict.CIMultiDict(
             [
                 ("host", "localhost:9004"),
                 ("x-abc-content-sha256", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
                 ("x-abc-date", "20230809T064301Z"),
             ],
         ),
-        b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "AKIA0SYLV9QT8A6LKRD6",
-        "r9RUbOHNG1tSugb4IVvmTKBbJ8D3XQnJqI_pEPYK",
-        datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=UTC),
+        content=b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        access_key_id="AKIA0SYLV9QT8A6LKRD6",
+        secret_access_key="r9RUbOHNG1tSugb4IVvmTKBbJ8D3XQnJqI_pEPYK",
+        date=datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=UTC),
         auth_schema=aws4.AuthSchema("ABC4-HMAC-SHA256", "x-abc"),
     )
 
@@ -240,20 +240,20 @@ def test_sign_request_custom_algorithm():
 
 def test_sign_request_injects_content_sha256():
     s = aws4.sign_request(
-        "s3",
-        "PUT",
-        "http://localhost:9004/signed",
-        "us-east-1",
-        multidict.CIMultiDict(
+        service_name="s3",
+        method="PUT",
+        url="http://localhost:9004/signed",
+        region="us-east-1",
+        headers=multidict.CIMultiDict(
             [
                 ("host", "localhost:9004"),
                 ("x-amz-date", "20230809T064301Z"),
             ],
         ),
-        b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "AKIA0SYLV9QT8A6LKRD6",
-        "r9RUbOHNG1tSugb4IVvmTKBbJ8D3XQnJqI_pEPYK",
-        datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=UTC),
+        content=b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        access_key_id="AKIA0SYLV9QT8A6LKRD6",
+        secret_access_key="r9RUbOHNG1tSugb4IVvmTKBbJ8D3XQnJqI_pEPYK",
+        date=datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=UTC),
     )
 
     assert (
