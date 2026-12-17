@@ -534,7 +534,7 @@ def validate_challenge(
         raise InvalidSignatureError(msg)
 
 
-def sign_request(  # noqa: PLR0913  # Public API: signing inputs, all keyword-only.
+def sign_request(  # noqa: PLR0913
     *,
     service_name: str,
     method: str,
