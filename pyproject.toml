@@ -50,7 +50,7 @@ dev = [
     # Style
     "ruff >= 0.15.1",
     "pre-commit >= 3.0.2",
-    "ty >= 0.0.17",
+    "ty >= 1.0.0",
 
     # release
     "changelog-gen >= 0.12",
@@ -121,6 +121,7 @@ output-format = "concise"
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
+    "CPY",
     "D100",
     "D104",
     "D107",
@@ -145,6 +146,9 @@ convention = "google"
 
 [tool.ty.terminal]
 output-format = "concise"
+
+[tool.ty.src]
+exclude = ["tests/*"]
 
 [build-system]
 requires = ["hatchling"]

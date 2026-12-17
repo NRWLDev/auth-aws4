@@ -3,10 +3,13 @@ from __future__ import annotations
 import typing as t
 from datetime import datetime, timezone
 
-try:
+if t.TYPE_CHECKING:
     from httpx import Auth as HttpxAuth
-except ImportError:  # pragma: no cover
-    HttpxAuth = object  # ty: ignore[invalid-assignment]
+else:
+    try:
+        from httpx import Auth as HttpxAuth
+    except ImportError:  # pragma: no cover
+        HttpxAuth = object
 
 import aws4
 import aws4.key_pair

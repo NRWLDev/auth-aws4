@@ -8,6 +8,7 @@ library should be similar.
 ```python
 from aws4 import generate_challenge, validate_challenge
 
+
 def fetch_secret_access_key(access_key_id) -> str:
     return "my-secret-access-key"
 

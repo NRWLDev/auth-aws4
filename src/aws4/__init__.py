@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import datetime
+import datetime as dt
 import hashlib
 import hmac
 import logging
@@ -113,7 +113,7 @@ def _parse_key_date(headers: t.Mapping[str, str], prefix: str = "x-amz") -> str:
         raise MissingHeaderError(msg)
 
     header = parser.parse(key_date)
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = dt.datetime.now(dt.timezone.utc)
     delta = (now - header).total_seconds()
     if abs(delta) > 5:  # noqa: PLR2004
         msg = "Replay/drift detected in date."
@@ -165,17 +165,17 @@ def _quote(
     ).replace("%7E", "~")
 
 
-def _to_utc(value: datetime.datetime) -> datetime.datetime:
+def _to_utc(value: dt.datetime) -> dt.datetime:
     """Convert to UTC time if value is not naive."""
-    return value.astimezone(datetime.timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+    return value.astimezone(dt.timezone.utc).replace(tzinfo=None) if value.tzinfo else value
 
 
-def to_amz_date(value: datetime.datetime) -> str:
+def to_amz_date(value: dt.datetime) -> str:
     """Format datetime into AMZ date formatted string."""
     return _to_utc(value).strftime("%Y%m%dT%H%M%SZ")
 
 
-def to_signer_date(value: datetime.datetime) -> str:
+def to_signer_date(value: dt.datetime) -> str:
     """Format datetime into SignatureV4 date formatted string."""
     return _to_utc(value).strftime("%Y%m%d")
 
@@ -534,7 +534,7 @@ def validate_challenge(
         raise InvalidSignatureError(msg)
 
 
-def sign_request(  # noqa: PLR0913
+def sign_request(  # noqa: PLR0913, PLR0917  # Public API: keyword-only parameters would be a breaking change.
     service_name: str,
     method: str,
     url: str | URL,
@@ -543,7 +543,7 @@ def sign_request(  # noqa: PLR0913
     content: str | bytes | None,
     access_key_id: str,
     secret_access_key: str,
-    date: datetime.datetime,
+    date: dt.datetime,
     auth_schema: AuthSchema = AWSAuthSchema,
 ) -> t.MutableMapping[str, str]:
     """Sign request components with given access key pair.
