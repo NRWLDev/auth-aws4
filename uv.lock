@@ -33,7 +33,7 @@ dependencies = [
     { name = "python-dateutil" },
 ]
 
-[package.optional-dependencies]
+[package.dev-dependencies]
 dev = [
     { name = "changelog-gen" },
     { name = "coverage" },
@@ -49,21 +49,22 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "changelog-gen", marker = "extra == 'dev'", specifier = ">=0.12" },
-    { name = "coverage", marker = "extra == 'dev'", specifier = ">=7.4.5" },
-    { name = "freezegun", marker = "extra == 'dev'", specifier = ">=1.2.1" },
-    { name = "httpx", marker = "extra == 'dev'" },
-    { name = "multidict", marker = "extra == 'dev'", specifier = ">=4.0" },
-    { name = "prek", marker = "extra == 'dev'", specifier = ">=0.4.10" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.2.0" },
-    { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=5.0.0" },
-    { name = "pytest-random-order", marker = "extra == 'dev'", specifier = ">=1.1.0" },
-    { name = "python-dateutil", specifier = ">=2.0.0" },
-    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.15.1" },
-    { name = "ty", marker = "extra == 'dev'", specifier = ">=1.0.0" },
+requires-dist = [{ name = "python-dateutil", specifier = ">=2.0.0" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "changelog-gen", specifier = ">=0.12" },
+    { name = "coverage", specifier = ">=7.4.5" },
+    { name = "freezegun", specifier = ">=1.2.1" },
+    { name = "httpx" },
+    { name = "multidict", specifier = ">=4.0" },
+    { name = "prek", specifier = ">=0.4.10" },
+    { name = "pytest", specifier = ">=8.2.0" },
+    { name = "pytest-cov", specifier = ">=5.0.0" },
+    { name = "pytest-random-order", specifier = ">=1.1.0" },
+    { name = "ruff", specifier = ">=0.15.1" },
+    { name = "ty", specifier = ">=1.0.0" },
 ]
-provides-extras = ["dev"]
 
 [[package]]
 name = "certifi"

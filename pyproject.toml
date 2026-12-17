@@ -36,7 +36,7 @@ dependencies = [
 homepage="https://github.com/NRWLDev/auth-aws4/"
 documentation="https://nrwldev.github.io/auth-aws4/"
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
     "httpx",
     # Tests
@@ -55,7 +55,6 @@ dev = [
     # release
     "changelog-gen >= 0.12",
 ]
-
 
 [tool.changelog_gen]
 current_version = "0.1.13"
