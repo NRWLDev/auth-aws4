@@ -50,6 +50,7 @@ region = "us-east-1"
 access_key_id = "my-access-key-id"
 secret_access_key = "my-secret-access-key"
 
+
 def http_aws4_auth(request: httpx.Request):
     dt = datetime.now(tz=timezone.utc)
     request.headers["x-amz-date"] = aws4.to_amz_date(dt)
@@ -70,6 +71,7 @@ def http_aws4_auth(request: httpx.Request):
         secret_access_key,
         dt,
     )
+
 
 with httpx.Client() as client:
     r = client.request(

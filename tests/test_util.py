@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from unittest import mock
 
 import multidict
@@ -42,7 +42,7 @@ def test_parse_authorization_invalid_auth_type(authorization):
     [10, -10],
 )
 def test_parse_key_date_drift(drift):
-    timestamp = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=drift)).strftime(
+    timestamp = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=drift)).strftime(
         "%Y%m%dT%H%M%SZ",
     )
     headers = multidict.CIMultiDict(
