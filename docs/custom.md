@@ -24,17 +24,13 @@ def custom_auth(request: httpx.Request):
     request.headers["x-amz-date"] = aws4.to_amz_date(dt)
     request.headers["host"] = request.url.netloc.decode("utf-8")
 
-    body = request.content.decode("utf-8")
-    if body:
-        request.headers["Content-Length"] = str(len(body))
-
     aws4.sign_request(
         service_name=service,
         method=request.method,
         url=str(request.url),
         region=region,
         headers=request.headers,
-        content=body,
+        content=request.content,  # bytes; httpx sets Content-Length
         access_key_id=access_key_id,
         secret_access_key=secret_access_key,
         date=dt,

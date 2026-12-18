@@ -1,5 +1,8 @@
+import hashlib
 from unittest import mock
 
+import httpx
+import pytest
 from freezegun import freeze_time
 
 import aws4
@@ -18,27 +21,30 @@ def test_eq():
     assert auth1 != auth3
 
 
+def sign(request: httpx.Request) -> httpx.Request:
+    auth = HttpxAWS4Auth(KeyPair("access-key-id", "secret-access-key"), "service", "region")
+    return next(auth.auth_flow(request))
+
+
+def credential_header(signed_headers: str) -> str:
+    return (
+        "AWS4-HMAC-SHA256 Credential=access-key-id/20240102/region/service/aws4_request, "
+        f"SignedHeaders={signed_headers}, Signature=signature"
+    )
+
+
 @freeze_time("2024-01-02T03:04")
 def test_http_request(monkeypatch):
     monkeypatch.setattr(aws4, "generate_signature", mock.Mock(return_value="signature"))
 
-    kp = KeyPair("access-key-id", "secret-access-key")
-    auth = HttpxAWS4Auth(kp, "service", "region")
+    request = sign(httpx.Request("POST", "http://hostname/path", content=b"content"))
 
-    request = mock.Mock(
-        method="POST",
-        headers={},
-        content=b"content",
-        url=mock.Mock(netloc=b"hostname", query="", path="/path", scheme="http"),
-    )
-    request = next(auth.auth_flow(request))
-
-    assert request.headers == {
-        "x-amz-date": "20240102T030400Z",
+    assert dict(request.headers) == {
         "host": "hostname",
-        "Authorization": "AWS4-HMAC-SHA256 Credential=access-key-id/20240102/region/service/aws4_request, SignedHeaders=content-length;host;x-amz-content-sha256;x-amz-date, Signature=signature",
+        "content-length": "7",
+        "x-amz-date": "20240102T030400Z",
         "x-amz-content-sha256": "ed7002b439e9ac845f22357d822bac1444730fbdb6016d3ec9432297b9ec9f73",
-        "Content-Length": "7",
+        "authorization": credential_header("content-length;host;x-amz-content-sha256;x-amz-date"),
     }
 
 
@@ -46,22 +52,13 @@ def test_http_request(monkeypatch):
 def test_https_request(monkeypatch):
     monkeypatch.setattr(aws4, "generate_signature", mock.Mock(return_value="signature"))
 
-    kp = KeyPair("access-key-id", "secret-access-key")
-    auth = HttpxAWS4Auth(kp, "service", "region")
+    request = sign(httpx.Request("GET", "https://hostname/path"))
 
-    request = mock.Mock(
-        method="GET",
-        headers={},
-        content=b"",
-        url=mock.Mock(netloc=b"hostname", query="", path="/path", scheme="https"),
-    )
-    request = next(auth.auth_flow(request))
-
-    assert request.headers == {
-        "x-amz-date": "20240102T030400Z",
+    assert dict(request.headers) == {
         "host": "hostname",
-        "Authorization": "AWS4-HMAC-SHA256 Credential=access-key-id/20240102/region/service/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=signature",
+        "x-amz-date": "20240102T030400Z",
         "x-amz-content-sha256": "UNSIGNED-PAYLOAD",
+        "authorization": credential_header("host;x-amz-content-sha256;x-amz-date"),
     }
 
 
@@ -69,21 +66,28 @@ def test_https_request(monkeypatch):
 def test_body_request(monkeypatch):
     monkeypatch.setattr(aws4, "generate_signature", mock.Mock(return_value="signature"))
 
-    kp = KeyPair("access-key-id", "secret-access-key")
-    auth = HttpxAWS4Auth(kp, "service", "region")
+    request = sign(httpx.Request("POST", "https://hostname/path", content=b"content"))
 
-    request = mock.Mock(
-        method="POST",
-        headers={},
-        content=b"content",
-        url=mock.Mock(netloc=b"hostname", query="", path="/path", scheme="https"),
-    )
-    request = next(auth.auth_flow(request))
-
-    assert request.headers == {
-        "x-amz-date": "20240102T030400Z",
+    assert dict(request.headers) == {
         "host": "hostname",
-        "Authorization": "AWS4-HMAC-SHA256 Credential=access-key-id/20240102/region/service/aws4_request, SignedHeaders=content-length;host;x-amz-content-sha256;x-amz-date, Signature=signature",
+        "content-length": "7",
+        "x-amz-date": "20240102T030400Z",
         "x-amz-content-sha256": "UNSIGNED-PAYLOAD",
-        "Content-Length": "7",
+        "authorization": credential_header("content-length;host;x-amz-content-sha256;x-amz-date"),
     }
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("é".encode(), id="non-ascii"),
+        pytest.param(b"\xff\xfe\x00binary", id="binary"),
+    ],
+)
+@freeze_time("2024-01-02T03:04")
+def test_body_bytes_are_signed_unchanged(content):
+    request = sign(httpx.Request("POST", "http://hostname/path", content=content))
+
+    # Content-Length counts bytes, and the signed payload hash is of the bytes sent.
+    assert request.headers["content-length"] == str(len(content))
+    assert request.headers["x-amz-content-sha256"] == hashlib.sha256(content).hexdigest()
