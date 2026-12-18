@@ -5,9 +5,12 @@ import multidict
 import pytest
 
 from aws4 import (
+    AWS4Exception,
+    InvalidDateError,
     InvalidHeaderError,
     _generate_canonical_request_hash,
     _parse_authorization,
+    _parse_credential,
     _parse_key_date,
     _recreate_canonical_request_hash,
 )
@@ -91,3 +94,43 @@ def test_recreate_canonical_request_hash():
     )
 
     assert request_hash == "2a7fc799f682d7c56c49803400da06065ac615b78d592424902b44505fb57cc1"
+
+
+@pytest.mark.parametrize(
+    "key_date",
+    [
+        pytest.param("garbage", id="garbage"),
+        pytest.param("20230809T010203", id="no-timezone"),
+        pytest.param("2023-08-09T01:02:03+00:00", id="iso-format"),
+        pytest.param("", id="empty"),
+    ],
+)
+def test_parse_key_date_invalid(key_date):
+    with pytest.raises(InvalidDateError, match="Invalid date header"):
+        _parse_key_date({"x-amz-date": key_date})
+
+
+def test_parse_credential():
+    assert _parse_credential("AKIA0SYLV9QT8A6LKRD6/20230809/ksa/iam/aws4_request") == (
+        "AKIA0SYLV9QT8A6LKRD6",
+        "20230809/ksa/iam/aws4_request",
+    )
+
+
+@pytest.mark.parametrize(
+    "credential",
+    [
+        "bad",
+        "AKIA0SYLV9QT8A6LKRD6",
+        "AKIA0SYLV9QT8A6LKRD6/20230809/ksa",
+        "AKIA0SYLV9QT8A6LKRD6/20230809/ksa/iam/aws4_request/extra",
+        "/20230809/ksa/iam/aws4_request",
+    ],
+)
+def test_parse_credential_invalid(credential):
+    with pytest.raises(InvalidHeaderError, match="Invalid credential scope"):
+        _parse_credential(credential)
+
+    # Callers catching AWS4Exception (to return a 401/403) catch these too.
+    assert issubclass(InvalidHeaderError, AWS4Exception)
+    assert issubclass(InvalidDateError, AWS4Exception)

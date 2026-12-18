@@ -3,7 +3,15 @@ from unittest import mock
 import pytest
 from freezegun import freeze_time
 
-from aws4 import AuthSchema, Challenge, MissingHeaderError, generate_challenge, validate_challenge
+from aws4 import (
+    AuthSchema,
+    Challenge,
+    InvalidDateError,
+    InvalidHeaderError,
+    MissingHeaderError,
+    generate_challenge,
+    validate_challenge,
+)
 
 
 @freeze_time("2023-08-09T01:02:03Z")
@@ -195,3 +203,42 @@ def test_validate_challenge_invalid(invalid_key):
     challenge = Challenge(algorithm="AWS4-HMAC-SHA256", **kwargs)
     with pytest.raises(Exception, match="Invalid signature"):
         validate_challenge(challenge, secret_access_key)
+
+
+@pytest.mark.parametrize(
+    ("headers", "error"),
+    [
+        pytest.param(
+            {
+                "Authorization": "AWS4-HMAC-SHA256 Credential=bad, SignedHeaders=host;x-amz-date, Signature=abc",
+                "x-amz-date": "20230809T010203Z",
+            },
+            InvalidHeaderError,
+            id="credential-without-scope",
+        ),
+        pytest.param(
+            {
+                "Authorization": "AWS4-HMAC-SHA256 Credential=AKIA/20230809/ksa/service/aws4_request, SignedHeaders=host;x-amz-date, Signature=abc",
+                "x-amz-date": "garbage",
+            },
+            InvalidDateError,
+            id="invalid-date",
+        ),
+        pytest.param(
+            {
+                "Authorization": "AWS4-HMAC-SHA256 Credential=AKIA/20230809/ksa/service/aws4_request, SignedHeaders=host;x-amz-date, Signature=abc",
+                "x-amz-date": "20230809T010203",
+            },
+            InvalidDateError,
+            id="date-without-timezone",
+        ),
+    ],
+)
+def test_generate_challenge_malformed_headers(headers, error):
+    with pytest.raises(error):
+        generate_challenge(
+            method="GET",
+            url="http://localhost/path",
+            headers={"host": "localhost", **headers},
+            content=None,
+        )

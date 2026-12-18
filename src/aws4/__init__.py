@@ -10,11 +10,10 @@ import urllib.parse
 from collections import OrderedDict
 from dataclasses import dataclass
 
-from dateutil import parser
-
 logger = logging.getLogger(__name__)
 
 _MULTI_SPACE_REGEX = re.compile(r"( +)")
+_AMZ_DATE_FORMAT = "%Y%m%dT%H%M%SZ"
 
 
 class AWS4Exception(Exception):  # noqa: N818
@@ -105,6 +104,16 @@ def _parse_authorization(authorization: str, supported_schemas: list[str]) -> tu
     return auth_type, data["credential"], data["signedheaders"], data["signature"]
 
 
+def _parse_credential(credential: str) -> tuple[str, str]:
+    """Split a credential into its access key id and scope (`date/region/service/terminator`)."""
+    access_key_id, _, scope = credential.partition("/")
+    if not access_key_id or len(scope.split("/")) != 4:  # noqa: PLR2004
+        msg = "Invalid credential scope"
+        raise InvalidHeaderError(msg)
+
+    return access_key_id, scope
+
+
 def _parse_key_date(headers: t.Mapping[str, str], prefix: str = "x-amz") -> str:
     """Extract date header and check for drift/replay attacks."""
     key_date = headers.get(f"{prefix}-date")
@@ -112,7 +121,12 @@ def _parse_key_date(headers: t.Mapping[str, str], prefix: str = "x-amz") -> str:
         msg = "Missing supported date header"
         raise MissingHeaderError(msg)
 
-    header = parser.parse(key_date)
+    try:
+        header = dt.datetime.strptime(key_date, _AMZ_DATE_FORMAT).replace(tzinfo=dt.UTC)
+    except ValueError as e:
+        msg = "Invalid date header, expected YYYYMMDD'T'HHMMSS'Z'."
+        raise InvalidDateError(msg) from e
+
     now = dt.datetime.now(dt.UTC)
     delta = (now - header).total_seconds()
     if abs(delta) > 5:  # noqa: PLR2004
@@ -172,7 +186,7 @@ def _to_utc(value: dt.datetime) -> dt.datetime:
 
 def to_amz_date(value: dt.datetime) -> str:
     """Format datetime into AMZ date formatted string."""
-    return _to_utc(value).strftime("%Y%m%dT%H%M%SZ")
+    return _to_utc(value).strftime(_AMZ_DATE_FORMAT)
 
 
 def to_signer_date(value: dt.datetime) -> str:
@@ -432,8 +446,7 @@ def generate_challenge(
         else "UNSIGNED-PAYLOAD"
     )
 
-    access_key_id, scope = credential.split("/", maxsplit=1)
-    _date, _region, _service_name = scope.split("/")[:-1]
+    access_key_id, scope = _parse_credential(credential)
     key_date = _parse_key_date(headers, auth_schema.header_prefix)
 
     canonical_request_hash = _recreate_canonical_request_hash(

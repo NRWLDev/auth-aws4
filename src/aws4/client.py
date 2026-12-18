@@ -39,17 +39,14 @@ class HttpxAWS4Auth(HttpxAuth):  # noqa: PLW1641
         request.headers[f"{self.schema.header_prefix}-date"] = aws4.to_amz_date(dt)
         request.headers["host"] = request.url.netloc.decode("utf-8")
 
-        body = request.content.decode("utf-8")
-        if body:
-            request.headers["Content-Length"] = str(len(body))
-
         aws4.sign_request(
             service_name=self.service,
             method=str(request.method),
             url=request.url,
             region=self.region,
             headers=request.headers,
-            content=body,
+            # Signed as bytes: binary bodies are valid, and httpx already sets the matching Content-Length.
+            content=request.content,
             access_key_id=self.key_pair.access_key_id,
             secret_access_key=self.key_pair.secret_access_key,
             date=dt,

@@ -28,9 +28,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
 ]
 
-dependencies = [
-    "python-dateutil>=2.0.0",
-]
+dependencies = []
 
 [project.urls]
 homepage="https://github.com/NRWLDev/auth-aws4/"
