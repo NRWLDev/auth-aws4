@@ -65,6 +65,35 @@ with httpx.Client() as client:
     )
 ```
 
+## Payload signing
+
+By default the payload is signed over `http`, and sent as `UNSIGNED-PAYLOAD`
+over `https`, which matches how MinIO signs requests. Pass `sign_payload` to
+`sign_request` (or `HttpxAWS4Auth`) to choose: `True` always signs the payload,
+so the signature covers the body, and `False` never does.
+
+```python
+auth = HttpxAWS4Auth(key_pair, "s3", "us-east-1", sign_payload=True)
+```
+
+Validation accepts both. To reject unsigned payloads, so a captured request
+cannot be replayed with a different body, pass `require_signed_payload=True`.
+The request date may differ from the server's clock by 5 seconds by default;
+`max_drift` changes that.
+
+```python
+import datetime as dt
+
+challenge = generate_challenge(
+    method=request.method,
+    url=request.url,
+    headers=request.headers,
+    content=request.content,
+    require_signed_payload=True,
+    max_drift=dt.timedelta(seconds=30),
+)
+```
+
 ## Generate user keys
 
 To generate user key pairs, `aws4.key_pair` provides some helpful utility functions.

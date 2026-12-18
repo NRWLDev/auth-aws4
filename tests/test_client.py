@@ -102,3 +102,11 @@ def test_body_bytes_are_signed_unchanged(content):
     # Content-Length counts bytes, and the signed payload hash is of the bytes sent.
     assert request.headers["content-length"] == str(len(content))
     assert request.headers["x-amz-content-sha256"] == hashlib.sha256(content).hexdigest()
+
+
+@freeze_time("2024-01-02T03:04")
+def test_sign_payload_over_https():
+    auth = HttpxAWS4Auth(KeyPair("access-key-id", "secret-access-key"), "service", "region", sign_payload=True)
+    request = next(auth.auth_flow(httpx.Request("POST", "https://hostname/path", content=b"content")))
+
+    assert request.headers["x-amz-content-sha256"] == hashlib.sha256(b"content").hexdigest()

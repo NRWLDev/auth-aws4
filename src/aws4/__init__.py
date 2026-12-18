@@ -13,6 +13,8 @@ logger = logging.getLogger(__name__)
 
 _MULTI_SPACE_REGEX = re.compile(r"( +)")
 _AMZ_DATE_FORMAT = "%Y%m%dT%H%M%SZ"
+UNSIGNED_PAYLOAD = "UNSIGNED-PAYLOAD"
+DEFAULT_MAX_DRIFT = dt.timedelta(seconds=5)
 
 # Headers carrying credentials, redacted in debug logs.
 _SENSITIVE_HEADERS = frozenset({"authorization", "proxy-authorization", "cookie"})
@@ -56,6 +58,10 @@ class InvalidHeaderError(AWS4Exception):
 
 class InvalidSignatureError(AWS4Exception):
     """Provided and generated signatures do not match."""
+
+
+class UnsignedPayloadError(InvalidHeaderError):
+    """Payload signature required, but the request was sent with an unsigned payload."""
 
 
 @dataclass(frozen=True)
@@ -132,7 +138,11 @@ def _parse_credential(credential: str) -> tuple[str, str]:
     return access_key_id, scope
 
 
-def _parse_key_date(headers: t.Mapping[str, str], prefix: str = "x-amz") -> str:
+def _parse_key_date(
+    headers: t.Mapping[str, str],
+    prefix: str = "x-amz",
+    max_drift: dt.timedelta = DEFAULT_MAX_DRIFT,
+) -> str:
     """Extract date header and check for drift/replay attacks."""
     key_date = headers.get(f"{prefix}-date")
     if key_date is None:
@@ -146,8 +156,7 @@ def _parse_key_date(headers: t.Mapping[str, str], prefix: str = "x-amz") -> str:
         raise InvalidDateError(msg) from e
 
     now = dt.datetime.now(dt.UTC)
-    delta = (now - header).total_seconds()
-    if abs(delta) > 5:  # noqa: PLR2004
+    if abs(now - header) > max_drift:
         msg = "Replay/drift detected in date."
         raise InvalidDateError(msg)
 
@@ -352,12 +361,15 @@ def _canonical_request_hash(
     return sha256_hash(canonical_request), signed_headers
 
 
-def generate_challenge(
+def generate_challenge(  # noqa: PLR0913
     method: str,
     url: str | URL,
     headers: t.Mapping[str, str],
     content: str | bytes | None,
     supported_schemas: t.Sequence[AuthSchema] = (AWSAuthSchema,),
+    *,
+    require_signed_payload: bool = False,
+    max_drift: dt.timedelta = DEFAULT_MAX_DRIFT,
 ) -> Challenge:
     """Generate a challenge from request components.
 
@@ -368,6 +380,16 @@ def generate_challenge(
         headers: Http request headers, case insensitive multidict
         content: Http request content
         supported_schemas: Supported algorithm/header prefix settings.
+        require_signed_payload: Reject requests sent with an unsigned payload (no content hash header, or
+            UNSIGNED-PAYLOAD), so the signature always covers the body.
+        max_drift: How far the request date may be from now, in either direction.
+
+    Raises:
+    ------
+        MissingHeaderError: The Authorization or date header is missing.
+        InvalidHeaderError: The Authorization header is malformed.
+        UnsignedPayloadError: require_signed_payload is set and the payload is unsigned.
+        InvalidDateError: The date header is malformed or outside max_drift.
     """
     if isinstance(url, str):
         url = urllib.parse.urlparse(url)
@@ -384,14 +406,14 @@ def generate_challenge(
     )
     auth_schema = _schemas[algorithm]
 
-    content_sha256 = (
-        sha256_hash(content)
-        if headers.get(f"{auth_schema.header_prefix}-content-sha256", "UNSIGNED-PAYLOAD") != "UNSIGNED-PAYLOAD"
-        else "UNSIGNED-PAYLOAD"
-    )
+    unsigned = headers.get(f"{auth_schema.header_prefix}-content-sha256", UNSIGNED_PAYLOAD) == UNSIGNED_PAYLOAD
+    if unsigned and require_signed_payload:
+        msg = "Signed payload required"
+        raise UnsignedPayloadError(msg)
+    content_sha256 = UNSIGNED_PAYLOAD if unsigned else sha256_hash(content)
 
     access_key_id, scope = _parse_credential(credential)
-    key_date = _parse_key_date(headers, auth_schema.header_prefix)
+    key_date = _parse_key_date(headers, auth_schema.header_prefix, max_drift)
 
     canonical_request_hash, _ = _canonical_request_hash(method, url, headers, content_sha256, signed_headers)
 
@@ -499,6 +521,7 @@ def sign_request(  # noqa: PLR0913
     secret_access_key: str,
     date: dt.datetime,
     auth_schema: AuthSchema = AWSAuthSchema,
+    sign_payload: bool | None = None,
 ) -> t.MutableMapping[str, str]:
     """Sign request components with given access key pair.
 
@@ -514,6 +537,8 @@ def sign_request(  # noqa: PLR0913
         secret_access_key: Key pair private component
         date: Request date time
         auth_schema: Optional custom schema definition
+        sign_payload: Whether the signature covers the payload. None (the default) signs it over http and sends
+            UNSIGNED-PAYLOAD over https, as MinIO does; True always signs it, False never does.
 
     Returns:
     -------
@@ -524,7 +549,9 @@ def sign_request(  # noqa: PLR0913
     logger.debug("url: %s", url)
     logger.debug("headers: %s", _redact_headers(headers))
 
-    content_sha256 = sha256_hash(content) if url.scheme == "http" else "UNSIGNED-PAYLOAD"
+    if sign_payload is None:
+        sign_payload = url.scheme == "http"
+    content_sha256 = sha256_hash(content) if sign_payload else UNSIGNED_PAYLOAD
     content_header = f"{auth_schema.header_prefix}-content-sha256"
     if content_header not in headers:
         headers[content_header] = content_sha256
