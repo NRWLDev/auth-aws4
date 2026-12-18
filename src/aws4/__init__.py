@@ -7,7 +7,6 @@ import logging
 import re
 import typing as t
 import urllib.parse
-from collections import OrderedDict
 from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
@@ -59,7 +58,7 @@ class InvalidSignatureError(AWS4Exception):
     """Provided and generated signatures do not match."""
 
 
-@dataclass
+@dataclass(frozen=True)
 class AuthSchema:
     """Configuration for a supported schema."""
 
@@ -77,10 +76,6 @@ AWSAuthSchema = AuthSchema("AWS4-HMAC-SHA256", "x-amz")
 
 class URL(t.Protocol):
     """Abstract definition of a URL object suitable for AWS4 signing."""
-
-    @property
-    def netloc(self) -> str | bytes:
-        """Network location where the request is made to."""
 
     @property
     def scheme(self) -> str:
@@ -111,7 +106,7 @@ class Challenge:
     access_key_id: str | None = None
 
 
-def _parse_authorization(authorization: str, supported_schemas: list[str]) -> tuple[str, str, str, str]:
+def _parse_authorization(authorization: str, supported_schemas: t.Collection[str]) -> tuple[str, str, str, str]:
     """Extract credentials from AWS4 authorization header."""
     auth_type, _, credentials = authorization.partition(" ")
     parts = credentials.split(", ")
@@ -163,11 +158,7 @@ def sha256_hash(data: bytes | str | None) -> str:
     """Compute SHA-256 of data and return hash as hex encoded value."""
     data = data or b""
     data_ = data.encode() if isinstance(data, str) else data
-    hasher = hashlib.sha256()
-    hasher.update(data_)
-    sha256sum = hasher.hexdigest()
-
-    return sha256sum.decode() if isinstance(sha256sum, bytes) else sha256sum
+    return hashlib.sha256(data_).hexdigest()
 
 
 def _hmac_hash_hex(
@@ -217,8 +208,15 @@ def to_signer_date(value: dt.datetime) -> str:
     return _to_utc(value).strftime("%Y%m%d")
 
 
-def _generate_canonical_headers(headers: t.Mapping[str, str]) -> tuple[str, str]:
-    """Get canonical headers.
+# Headers left out of the signature when signing: added or changed by proxies and clients along the way.
+_UNSIGNED_HEADERS = frozenset({"authorization", "user-agent", "accept", "accept-encoding", "connection"})
+
+
+def _canonical_headers(headers: t.Mapping[str, str], signed_headers: str | None = None) -> tuple[str, str]:
+    """Get canonical and signed headers.
+
+    signed_headers selects the headers to include: None when signing, to sign every header except _UNSIGNED_HEADERS;
+    the request's SignedHeaders when validating, to include exactly the headers the client signed.
 
     CanonicalHeaders -
         The request headers, that will be signed, and their values, separated by newline characters.
@@ -228,42 +226,23 @@ def _generate_canonical_headers(headers: t.Mapping[str, str]) -> tuple[str, str]
         You must include the host header (HTTP/1.1) or the :authority header (HTTP/2),
         and any x-amz-* headers in the signature.
         You can optionally include other standard headers in the signature, such as content-type.
-    """
-    canonical_headers = {}
-    for key, values in headers.items():
-        key_ = key.lower()
-        if key_ not in ("authorization", "user-agent", "accept", "accept-encoding", "connection"):
-            values_ = values if isinstance(values, (list, tuple)) else [values]
-            canonical_headers[key_] = ",".join([_MULTI_SPACE_REGEX.sub(" ", value).strip() for value in values_])
-
-    canonical_headers = OrderedDict(sorted(canonical_headers.items()))
-    signed_headers = ";".join(canonical_headers.keys())
-    canonical_headers = "\n".join(
-        [f"{key}:{value}" for key, value in canonical_headers.items()],
-    )
-    return canonical_headers, signed_headers
-
-
-def _recreate_canonical_headers(headers: t.Mapping[str, str], signed_headers: str) -> str:
-    """Generate canonical headers from SignedHeaders.
 
     SignedHeaders -
         The list of headers that you included in CanonicalHeaders, separated by semicolons (;).
         This indicates which headers are part of the signing process.
         Header names must use lowercase characters and must appear in alphabetical order.
     """
-    signed_headers_ = signed_headers.split(";")
+    selected = None if signed_headers is None else set(signed_headers.split(";"))
     canonical_headers = {}
     for key, values in headers.items():
-        key_ = key.lower()
-        if key_ in signed_headers_:
-            values_ = values if isinstance(values, (list, tuple)) else [values]
-            canonical_headers[key_] = ",".join([_MULTI_SPACE_REGEX.sub(" ", value).strip() for value in values_])
+        name = key.lower()
+        if (name in _UNSIGNED_HEADERS) if selected is None else (name not in selected):
+            continue
+        values_ = values if isinstance(values, (list, tuple)) else [values]
+        canonical_headers[name] = ",".join(_MULTI_SPACE_REGEX.sub(" ", value).strip() for value in values_)
 
-    canonical_headers = dict(sorted(canonical_headers.items()))
-    return "\n".join(
-        [f"{key}:{value}" for key, value in canonical_headers.items()],
-    )
+    names = sorted(canonical_headers)
+    return "\n".join(f"{name}:{canonical_headers[name]}" for name in names), ";".join(names)
 
 
 def _generate_canonical_query_string(query: bytes | str) -> str:
@@ -293,83 +272,17 @@ def _generate_canonical_query_string(query: bytes | str) -> str:
     return "&".join(f"{name}={value}" for name, value in sorted(pairs))
 
 
-def _generate_canonical_request_hash(
+def _canonical_request_hash(
     method: str,
     url: URL,
     headers: t.Mapping[str, str],
     content_sha256: str,
+    signed_headers: str | None = None,
 ) -> tuple[str, str]:
-    r"""Get canonical request hash.
+    r"""Get canonical request hash and signed headers.
 
-    https://docs.aws.amazon.com/IAM/latest/UserGuide/create-signed-request.html
-
-    Create a canonical request by concatenating the following strings, separated by newline characters.
-    This helps ensure that the signature that you calculate and the signature that the server calculates can match.
-
-        HTTPMethod
-        CanonicalUri
-        CanonicalQueryString
-        CanonicalHeaders
-        SignedHeaders
-        HashedPayload
-
-    HTTPMethod -
-        The HTTP method.
-
-    CanonicalUri -
-        The URI-encoded version of the absolute path component URL
-        (everything between the host and the question mark character (?) that starts the query string parameters).
-        If the absolute path is empty, use a forward slash character (/).
-
-    CanonicalQueryString -
-        The URL-encoded query string parameters, separated by ampersands (&). Percent-encode reserved characters,
-        including the space character. Encode names and values separately.
-        If there are empty parameters, append the equals sign to the parameter name before encoding.
-        After encoding, sort the parameters alphabetically by key name.
-        If there is no query string, use an empty string ("").
-
-    CanonicalHeaders -
-        The request headers, that will be signed, and their values, separated by newline characters.
-        Header names must use lowercase characters, must appear in alphabetical order,
-        and must be followed by a colon (:). For the values, trim any leading or trailing spaces,
-        convert sequential spaces to a single space, and separate the values for a multi-value header using commas.
-        You must include the host header (HTTP/1.1) or the :authority header (HTTP/2),
-        and any x-amz-* headers in the signature.
-        You can optionally include other standard headers in the signature, such as content-type.
-
-    HashedPayload -
-        A string created using the payload in the body of the HTTP request as input to a hash function.
-        This string uses lowercase hexadecimal characters. If the payload is empty,
-        use an empty string as the input to the hash function.
-
-    CanonicalRequest =
-      HTTPRequestMethod + '\n' +
-      CanonicalURI + '\n' +
-      CanonicalQueryString + '\n' +
-      CanonicalHeaders + '\n\n' +
-      SignedHeaders + '\n' +
-    """
-    canonical_headers, signed_headers = _generate_canonical_headers(headers)
-    canonical_query_string = _generate_canonical_query_string(url.query)
-
-    path = _quote(url.path or "/")
-
-    canonical_request = (
-        f"{method}\n{path}\n{canonical_query_string}\n{canonical_headers}\n\n{signed_headers}\n{content_sha256}"
-    )
-    logger.debug(_redact_canonical_request(canonical_request))
-
-    return sha256_hash(canonical_request), signed_headers
-
-
-def _recreate_canonical_request_hash(
-    method: str,
-    url: URL,
-    headers: t.Mapping[str, str],
-    signed_headers: str,
-    content_sha256: str,
-) -> str:
-    r"""Recreate canonical request hash.
+    signed_headers is None when signing, and the request's SignedHeaders when validating; it is used unchanged in the
+    canonical request, so headers the client signed but that are missing from the request fail validation.
 
     https://docs.aws.amazon.com/IAM/latest/UserGuide/create-signed-request.html
 
@@ -423,8 +336,10 @@ def _recreate_canonical_request_hash(
       CanonicalQueryString + '\n' +
       CanonicalHeaders + '\n\n' +
       SignedHeaders + '\n' +
+      HashedPayload
     """
-    canonical_headers = _recreate_canonical_headers(headers, signed_headers)
+    canonical_headers, signed_headers_ = _canonical_headers(headers, signed_headers)
+    signed_headers = signed_headers_ if signed_headers is None else signed_headers
     canonical_query_string = _generate_canonical_query_string(url.query)
 
     path = _quote(url.path or "/")
@@ -432,8 +347,9 @@ def _recreate_canonical_request_hash(
     canonical_request = (
         f"{method}\n{path}\n{canonical_query_string}\n{canonical_headers}\n\n{signed_headers}\n{content_sha256}"
     )
+    logger.debug(_redact_canonical_request(canonical_request))
 
-    return sha256_hash(canonical_request)
+    return sha256_hash(canonical_request), signed_headers
 
 
 def generate_challenge(
@@ -441,7 +357,7 @@ def generate_challenge(
     url: str | URL,
     headers: t.Mapping[str, str],
     content: str | bytes | None,
-    supported_schemas: list = [AWSAuthSchema],  # noqa: B006
+    supported_schemas: t.Sequence[AuthSchema] = (AWSAuthSchema,),
 ) -> Challenge:
     """Generate a challenge from request components.
 
@@ -451,7 +367,7 @@ def generate_challenge(
         url: Full url being called (querystring included)
         headers: Http request headers, case insensitive multidict
         content: Http request content
-        supported_schemas: List of supported algorithm/header prefix settings.
+        supported_schemas: Supported algorithm/header prefix settings.
     """
     if isinstance(url, str):
         url = urllib.parse.urlparse(url)
@@ -477,13 +393,7 @@ def generate_challenge(
     access_key_id, scope = _parse_credential(credential)
     key_date = _parse_key_date(headers, auth_schema.header_prefix)
 
-    canonical_request_hash = _recreate_canonical_request_hash(
-        method,
-        url,
-        headers,
-        signed_headers,
-        content_sha256,
-    )
+    canonical_request_hash, _ = _canonical_request_hash(method, url, headers, content_sha256, signed_headers)
 
     string_to_sign = f"{auth_schema.algorithm}\n{key_date}\n{scope}\n{canonical_request_hash}"
 
@@ -541,7 +451,7 @@ def generate_signature(signing_key: bytes, string_to_sign: str) -> str:
 def validate_challenge(
     challenge: Challenge,
     secret_access_key: str,
-    supported_schemas: list = [AWSAuthSchema],  # noqa: B006
+    supported_schemas: t.Sequence[AuthSchema] = (AWSAuthSchema,),
 ) -> None:
     """Validate a provided challenge was signed by provided secret key.
 
@@ -549,7 +459,7 @@ def validate_challenge(
     ----
         challenge: Generated challenge for a request
         secret_access_key: Key pair private component
-        supported_schemas: List of supported algorithm/header prefix settings.
+        supported_schemas: Supported algorithm/header prefix settings.
 
     Raises:
     ------
@@ -622,12 +532,7 @@ def sign_request(  # noqa: PLR0913
     scope = f"{to_signer_date(date)}/{region}/{service_name}/{auth_schema.schema.lower()}_request"
     logger.debug("scope: %s", scope)
 
-    canonical_request_hash, signed_headers = _generate_canonical_request_hash(
-        method,
-        url,
-        headers,
-        content_sha256,
-    )
+    canonical_request_hash, signed_headers = _canonical_request_hash(method, url, headers, content_sha256)
     string_to_sign = f"{auth_schema.algorithm}\n{to_amz_date(date)}\n{scope}\n{canonical_request_hash}"
     logger.debug("string_to_sign: %s", string_to_sign)
 

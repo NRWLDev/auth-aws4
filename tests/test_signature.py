@@ -97,10 +97,17 @@ def test_hmac_hash_hex(key, data, expected):
         ({"foo": ["a ", " b"]}, "foo:a,b", "foo"),
     ],
 )
-def test_generate_canonical_headers(headers, canonical_headers, signed_headers):
-    r = aws4._generate_canonical_headers(headers)
+def test_canonical_headers(headers, canonical_headers, signed_headers):
+    r = aws4._canonical_headers(headers)
 
     assert r == (canonical_headers, signed_headers)
+
+
+def test_canonical_headers_selected():
+    # Validating: exactly the signed headers, including ones excluded when signing.
+    headers = {"Authorization": "auth", "User-Agent": "agent", "foo": "bar", "baz": "unsigned"}
+
+    assert aws4._canonical_headers(headers, "foo;user-agent") == ("foo:bar\nuser-agent:agent", "foo;user-agent")
 
 
 @pytest.mark.parametrize(

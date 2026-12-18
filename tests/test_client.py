@@ -14,11 +14,22 @@ def test_eq():
     kp1 = KeyPair("access-key-id", "secret-access-key")
     kp2 = KeyPair("access-key", "secret-access")
     auth1 = HttpxAWS4Auth(kp1, "service", "region")
-    auth2 = HttpxAWS4Auth(kp1, "service", "region")
-    auth3 = HttpxAWS4Auth(kp2, "service", "region")
+    auth2 = HttpxAWS4Auth(KeyPair("access-key-id", "secret-access-key"), "service", "region")
 
     assert auth1 == auth2
-    assert auth1 != auth3
+    assert hash(auth1) == hash(auth2)
+    assert auth1 != HttpxAWS4Auth(kp2, "service", "region")
+    assert auth1 != HttpxAWS4Auth(kp1, "other-service", "region")
+    assert auth1 != HttpxAWS4Auth(kp1, "service", "other-region")
+    assert auth1 != HttpxAWS4Auth(kp1, "service", "region", aws4.AuthSchema("CUSTOM-HMAC-SHA256", "x-custom"))
+    assert len({auth1, auth2}) == 1
+
+
+def test_schema():
+    schema = aws4.AuthSchema("CUSTOM-HMAC-SHA256", "x-custom")
+    auth = HttpxAWS4Auth(KeyPair("access-key-id", "secret-access-key"), "service", "region", auth_schema=schema)
+
+    assert auth.schema is schema
 
 
 def sign(request: httpx.Request) -> httpx.Request:

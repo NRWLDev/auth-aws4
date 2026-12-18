@@ -3,7 +3,7 @@ import string
 from dataclasses import dataclass
 
 
-@dataclass
+@dataclass(frozen=True)
 class KeyPair:
     """Representation of a key pair."""
 
