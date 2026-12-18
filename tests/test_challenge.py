@@ -1,3 +1,4 @@
+import datetime as dt
 from unittest import mock
 
 import pytest
@@ -5,13 +6,17 @@ from freezegun import freeze_time
 
 from aws4 import (
     AuthSchema,
+    AWS4Exception,
     Challenge,
     InvalidDateError,
     InvalidHeaderError,
+    InvalidSignatureError,
     MissingHeaderError,
+    UnsignedPayloadError,
     generate_challenge,
     generate_signature,
     generate_signing_key,
+    sign_request,
     validate_challenge,
 )
 
@@ -279,3 +284,114 @@ def test_validate_challenge_non_ascii_signature():
     )
     with pytest.raises(Exception, match="Invalid signature"):
         validate_challenge(challenge, "secret-key")
+
+
+def signed_headers(url, content, **kwargs):
+    return sign_request(
+        service_name="s3",
+        method="PUT",
+        url=url,
+        region="us-east-1",
+        headers={"host": "localhost", "x-amz-date": "20230809T010203Z"},
+        content=content,
+        access_key_id="AKIA0SYLV9QT8A6LKRD6",
+        secret_access_key="secret-key",
+        date=dt.datetime(2023, 8, 9, 1, 2, 3, tzinfo=dt.UTC),
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize(
+    ("url", "sign_payload", "expected"),
+    [
+        pytest.param("http://localhost/path", None, "signed", id="http-default"),
+        pytest.param("https://localhost/path", None, "UNSIGNED-PAYLOAD", id="https-default"),
+        pytest.param("https://localhost/path", True, "signed", id="https-signed"),
+        pytest.param("http://localhost/path", False, "UNSIGNED-PAYLOAD", id="http-unsigned"),
+    ],
+)
+def test_sign_request_sign_payload(url, sign_payload, expected):
+    headers = signed_headers(url, b"content", sign_payload=sign_payload)
+
+    expected = "ed7002b439e9ac845f22357d822bac1444730fbdb6016d3ec9432297b9ec9f73" if expected == "signed" else expected
+    assert headers["x-amz-content-sha256"] == expected
+
+
+@freeze_time("2023-08-09T01:02:03Z")
+@pytest.mark.parametrize("require_signed_payload", [False, True])
+def test_signed_payload_round_trip(require_signed_payload):
+    headers = signed_headers("https://localhost/path", b"content", sign_payload=True)
+
+    challenge = generate_challenge(
+        method="PUT",
+        url="https://localhost/path",
+        headers=headers,
+        content=b"content",
+        require_signed_payload=require_signed_payload,
+    )
+    validate_challenge(challenge, "secret-key")
+
+
+@freeze_time("2023-08-09T01:02:03Z")
+def test_signed_payload_rejects_changed_body():
+    headers = signed_headers("https://localhost/path", b"content", sign_payload=True)
+
+    challenge = generate_challenge(method="PUT", url="https://localhost/path", headers=headers, content=b"changed")
+    with pytest.raises(InvalidSignatureError):
+        validate_challenge(challenge, "secret-key")
+
+
+@freeze_time("2023-08-09T01:02:03Z")
+def test_unsigned_payload_accepted_by_default():
+    # MinIO style: https requests send UNSIGNED-PAYLOAD, and the body is not covered.
+    headers = signed_headers("https://localhost/path", b"content")
+
+    challenge = generate_challenge(method="PUT", url="https://localhost/path", headers=headers, content=b"changed")
+    validate_challenge(challenge, "secret-key")
+
+
+@freeze_time("2023-08-09T01:02:03Z")
+@pytest.mark.parametrize("content_header", ["UNSIGNED-PAYLOAD", None])
+def test_require_signed_payload_rejects_unsigned(content_header):
+    headers = dict(signed_headers("https://localhost/path", b"content"))
+    if content_header is None:
+        del headers["x-amz-content-sha256"]
+
+    with pytest.raises(UnsignedPayloadError, match="Signed payload required"):
+        generate_challenge(
+            method="PUT",
+            url="https://localhost/path",
+            headers=headers,
+            content=b"content",
+            require_signed_payload=True,
+        )
+    assert issubclass(UnsignedPayloadError, AWS4Exception)
+
+
+@pytest.mark.parametrize(
+    ("now", "max_drift", "valid"),
+    [
+        pytest.param("2023-08-09T01:02:08Z", None, True, id="default-at-limit"),
+        pytest.param("2023-08-09T01:02:09Z", None, False, id="default-past-limit"),
+        pytest.param("2023-08-09T01:01:57Z", None, False, id="default-past-limit-before"),
+        pytest.param("2023-08-09T01:02:33Z", dt.timedelta(seconds=30), True, id="wider"),
+        pytest.param("2023-08-09T01:02:34Z", dt.timedelta(seconds=30), False, id="wider-past-limit"),
+        pytest.param("2023-08-09T01:02:04Z", dt.timedelta(0), False, id="none-allowed"),
+    ],
+)
+def test_generate_challenge_max_drift(now, max_drift, valid):
+    headers = signed_headers("http://localhost/path", b"content")
+    kwargs = {} if max_drift is None else {"max_drift": max_drift}
+
+    with freeze_time(now):
+        if valid:
+            generate_challenge(method="PUT", url="http://localhost/path", headers=headers, content=b"content", **kwargs)
+        else:
+            with pytest.raises(InvalidDateError, match="Replay/drift"):
+                generate_challenge(
+                    method="PUT",
+                    url="http://localhost/path",
+                    headers=headers,
+                    content=b"content",
+                    **kwargs,
+                )

@@ -27,6 +27,8 @@ class HttpxAWS4Auth(HttpxAuth):
     service: str
     region: str
     auth_schema: aws4.AuthSchema = aws4.AWSAuthSchema
+    sign_payload: bool | None = None
+    """Whether the signature covers the body; see aws4.sign_request."""
 
     @property
     def schema(self) -> aws4.AuthSchema:
@@ -51,6 +53,7 @@ class HttpxAWS4Auth(HttpxAuth):
             secret_access_key=self.key_pair.secret_access_key,
             date=date,
             auth_schema=self.auth_schema,
+            sign_payload=self.sign_payload,
         )
 
         yield request
