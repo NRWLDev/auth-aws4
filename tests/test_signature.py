@@ -260,3 +260,44 @@ def test_sign_request_injects_content_sha256():
         s["Authorization"]
         == "AWS4-HMAC-SHA256 Credential=AKIA0SYLV9QT8A6LKRD6/20230809/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=cedf4734cb26a02378fbf4df4c049f86cef377bc52ddbcbca6b5063581fde193"
     )
+
+
+def test_sign_request_debug_logs_redact_credentials(aws4_debug_logs):
+    headers = multidict.CIMultiDict(
+        [
+            ("host", "localhost:9004"),
+            ("x-amz-date", "20230809T064301Z"),
+            ("x-amz-security-token", "session-token-value"),
+            ("cookie", "session=cookie-value"),
+            ("authorization", "Bearer previous-value"),
+        ],
+    )
+    date = datetime(2023, 8, 9, 6, 43, 1, 67433, tzinfo=UTC)
+
+    s = aws4.sign_request(
+        service_name="s3",
+        method="PUT",
+        url=mock.Mock(scheme="http", path="/signed", query=b""),
+        region="us-east-1",
+        headers=headers,
+        content=b"",
+        access_key_id="AKIA0SYLV9QT8A6LKRD6",
+        secret_access_key="r9RUbOHNG1tSugb4IVvmTKBbJ8D3XQnJqI_pEPYK",
+        date=date,
+    )
+
+    signing_key = aws4.generate_signing_key(
+        "r9RUbOHNG1tSugb4IVvmTKBbJ8D3XQnJqI_pEPYK",
+        "20230809",
+        "us-east-1",
+        "s3",
+        "AWS4",
+    )
+    signature = s["Authorization"].rsplit("Signature=", 1)[1]
+    logs = aws4_debug_logs.getvalue()
+    assert "x-amz-security-token:<redacted>" in logs  # canonical request
+    assert "session-token-value" not in logs
+    assert "cookie-value" not in logs
+    assert "previous-value" not in logs
+    assert str(signing_key) not in logs
+    assert signature not in logs

@@ -16,6 +16,29 @@ logger = logging.getLogger(__name__)
 
 _MULTI_SPACE_REGEX = re.compile(r"( +)")
 
+# Headers carrying credentials, redacted in debug logs.
+_SENSITIVE_HEADERS = frozenset({"authorization", "proxy-authorization", "cookie"})
+_REDACTED = "<redacted>"
+
+
+def _is_sensitive_header(name: str) -> bool:
+    name = name.lower()
+    return name in _SENSITIVE_HEADERS or name.endswith("-security-token")
+
+
+def _redact_headers(headers: t.Mapping[str, str]) -> dict[str, str]:
+    """Copy headers for logging, with credential carrying values redacted."""
+    return {key: _REDACTED if _is_sensitive_header(key) else value for key, value in headers.items()}
+
+
+def _redact_canonical_request(canonical_request: str) -> str:
+    """Redact credential carrying header values (`name:value` lines) in a canonical request for logging."""
+    lines = []
+    for line in canonical_request.split("\n"):
+        name, sep, _ = line.partition(":")
+        lines.append(f"{name}:{_REDACTED}" if sep and _is_sensitive_header(name) else line)
+    return "\n".join(lines)
+
 
 class AWS4Exception(Exception):  # noqa: N818
     """Base class exception."""
@@ -315,7 +338,7 @@ def _generate_canonical_request_hash(
     canonical_request = (
         f"{method}\n{path}\n{canonical_query_string}\n{canonical_headers}\n\n{signed_headers}\n{content_sha256}"
     )
-    logger.debug(canonical_request)
+    logger.debug(_redact_canonical_request(canonical_request))
 
     return sha256_hash(canonical_request), signed_headers
 
@@ -527,9 +550,11 @@ def validate_challenge(
 
     signature_ = generate_signature(signing_key, challenge.string_to_sign)
 
-    if signature_ != challenge.signature:
-        logger.debug("generated: %s", signature_)
-        logger.debug("challenge: %s", challenge.signature)
+    # Constant time comparison, so response timing does not reveal how much of a forged signature is correct. Compared
+    # as bytes: compare_digest rejects str containing non-ASCII characters, and the signature comes from the request.
+    if not hmac.compare_digest(signature_.encode(), challenge.signature.encode()):
+        # The expected signature is not logged: it would be a valid signature for anyone reading the logs.
+        logger.debug("Signature mismatch, string_to_sign: %s", challenge.string_to_sign)
         msg = "Invalid signature"
         raise InvalidSignatureError(msg)
 
@@ -569,7 +594,7 @@ def sign_request(  # noqa: PLR0913
     if isinstance(url, str):
         url = urllib.parse.urlparse(url)
     logger.debug("url: %s", url)
-    logger.debug("headers: %s", headers)
+    logger.debug("headers: %s", _redact_headers(headers))
 
     content_sha256 = sha256_hash(content) if url.scheme == "http" else "UNSIGNED-PAYLOAD"
     content_header = f"{auth_schema.header_prefix}-content-sha256"
@@ -595,10 +620,8 @@ def sign_request(  # noqa: PLR0913
         service_name,
         auth_schema.schema,
     )
-    logger.debug("signing_key: %s", signing_key)
 
     signature = generate_signature(signing_key, string_to_sign)
-    logger.debug("generated_signature: %s", signature)
 
     headers["Authorization"] = (
         f"{auth_schema.algorithm} Credential={access_key_id}/{scope}, SignedHeaders={signed_headers}, Signature={signature}"
