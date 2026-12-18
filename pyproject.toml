@@ -48,7 +48,7 @@ dev = [
     "multidict >=4.0",
 
     # Style
-    "ruff >= 0.17.7",
+    "ruff >= 0.17.8",
     "prek >= 0.4.10",
     "ty >= 1.0.0",
 
