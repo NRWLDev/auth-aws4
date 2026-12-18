@@ -93,6 +93,8 @@ def test_hmac_hash_hex(key, data, expected):
         ({"foo": "bar", "baz": "wut"}, "baz:wut\nfoo:bar", "baz;foo"),
         ({"FOO": "hello world", "baz": "wut"}, "baz:wut\nfoo:hello world", "baz;foo"),
         ({"foo": "hello    world", "BaZ": "wut"}, "baz:wut\nfoo:hello world", "baz;foo"),  # pragma: no-spell-check
+        ({"foo": "  hello world ", "baz": "wut"}, "baz:wut\nfoo:hello world", "baz;foo"),
+        ({"foo": ["a ", " b"]}, "foo:a,b", "foo"),
     ],
 )
 def test_generate_canonical_headers(headers, canonical_headers, signed_headers):
@@ -108,6 +110,20 @@ def test_generate_canonical_headers(headers, canonical_headers, signed_headers):
         (b"foo=bar&baz=faz", "baz=faz&foo=bar"),
         (b"foo=bar&foo=moo", "foo=bar&foo=moo"),
         (b"foo=moo&foo=bar", "foo=bar&foo=moo"),
+        (b"", ""),
+        ("foo=bar", "foo=bar"),
+        (b"flag&b=1", "b=1&flag="),
+        (b"flag=&b=1", "b=1&flag="),
+        (b"a=x%20y", "a=x%20y"),
+        (b"a=x y", "a=x%20y"),
+        (b"a=x+y", "a=x%2By"),
+        (b"a=x%2By", "a=x%2By"),
+        (b"a=%7e-_.", "a=~-_."),
+        (b"a=%E2%9C%93", "a=%E2%9C%93"),
+        (b"a=b=c", "a=b%3Dc"),
+        (b"a%2Fb=1", "a%2Fb=1"),
+        (b"a=1&", "a=1"),
+        (b"b=2&a=2&a=1", "a=1&a=2&b=2"),
     ],
 )
 def test_generate_canonical_query(query, canonical_query):
@@ -301,3 +317,30 @@ def test_sign_request_debug_logs_redact_credentials(aws4_debug_logs):
     assert "previous-value" not in logs
     assert str(signing_key) not in logs
     assert signature not in logs
+
+
+def test_sign_request_matches_botocore():
+    # Signature botocore's SigV4Auth produces for the same request: an empty query parameter, an encoded space and a
+    # header value with leading, trailing and repeated spaces.
+    s = aws4.sign_request(
+        service_name="s3",
+        method="GET",
+        url="https://example.com/path?b=1&flag&a=x%20y",
+        region="us-east-1",
+        headers={
+            "host": "example.com",
+            "x-amz-date": "20240102T030405Z",
+            "x-custom": "  padded   value ",
+            "x-amz-content-sha256": "UNSIGNED-PAYLOAD",
+        },
+        content=b"",
+        access_key_id="AKID",
+        secret_access_key="SECRET",
+        date=datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC),
+    )
+
+    assert s["Authorization"] == (
+        "AWS4-HMAC-SHA256 Credential=AKID/20240102/us-east-1/s3/aws4_request, "
+        "SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-custom, "
+        "Signature=0f9d474bfeb21aeb8719aff87565ea40e9418fdf10069020e324f6cc1fe1fe4e"
+    )

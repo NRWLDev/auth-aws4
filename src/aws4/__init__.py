@@ -234,7 +234,7 @@ def _generate_canonical_headers(headers: t.Mapping[str, str]) -> tuple[str, str]
         key_ = key.lower()
         if key_ not in ("authorization", "user-agent", "accept", "accept-encoding", "connection"):
             values_ = values if isinstance(values, (list, tuple)) else [values]
-            canonical_headers[key_] = ",".join([_MULTI_SPACE_REGEX.sub(" ", value) for value in values_])
+            canonical_headers[key_] = ",".join([_MULTI_SPACE_REGEX.sub(" ", value).strip() for value in values_])
 
     canonical_headers = OrderedDict(sorted(canonical_headers.items()))
     signed_headers = ";".join(canonical_headers.keys())
@@ -258,7 +258,7 @@ def _recreate_canonical_headers(headers: t.Mapping[str, str], signed_headers: st
         key_ = key.lower()
         if key_ in signed_headers_:
             values_ = values if isinstance(values, (list, tuple)) else [values]
-            canonical_headers[key_] = ",".join([_MULTI_SPACE_REGEX.sub(" ", value) for value in values_])
+            canonical_headers[key_] = ",".join([_MULTI_SPACE_REGEX.sub(" ", value).strip() for value in values_])
 
     canonical_headers = dict(sorted(canonical_headers.items()))
     return "\n".join(
@@ -278,14 +278,19 @@ def _generate_canonical_query_string(query: bytes | str) -> str:
     """
     query = query or ""
     query_: str = query.decode() if isinstance(query, bytes) else query
-    return "&".join(
-        [
-            "=".join(pair)
-            for pair in sorted(
-                [params.split("=") for params in query_.split("&")],
-            )
-        ],
-    )
+
+    # The query arrives percent-encoded however the client chose to encode it: decode each name and value, then encode
+    # them the SigV4 way (everything but unreserved characters, space as %20 and `+` as %2B).
+    pairs = []
+    for param in query_.split("&"):
+        if not param:
+            continue
+        name, _, value = param.partition("=")
+        pairs.append(
+            (_quote(urllib.parse.unquote(name), safe="-_.~"), _quote(urllib.parse.unquote(value), safe="-_.~")),
+        )
+
+    return "&".join(f"{name}={value}" for name, value in sorted(pairs))
 
 
 def _generate_canonical_request_hash(
