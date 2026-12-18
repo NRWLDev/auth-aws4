@@ -1,5 +1,5 @@
-import random
 import secrets
+import string
 from dataclasses import dataclass
 
 
@@ -11,6 +11,9 @@ class KeyPair:
     secret_access_key: str
 
 
+_ACCESS_KEY_ID_ALPHABET = string.ascii_uppercase + "234567"
+
+
 def generate_secret_access_key(length: int = 40) -> str:
     """Generate a secret string of given length."""
     return secrets.token_urlsafe(nbytes=length)[:length]
@@ -18,8 +21,8 @@ def generate_secret_access_key(length: int = 40) -> str:
 
 def generate_access_key_id(prefix: str = "AKIA") -> str:
     """Convert a random string to an access key id `AKIA....` format."""
-    # Generate a 16 character key
-    key = "".join([random.choice("ABCDEFGHIJKLMNOPQRSTUVWKYZ234567") for _ in range(16)])  # noqa: S311
+    # Generate a 16 character key from the base32 alphabet AWS access key ids use.
+    key = "".join(secrets.choice(_ACCESS_KEY_ID_ALPHABET) for _ in range(16))
 
     # Prepend prefix for a 20 character access_key_id to mimic AWS
     return f"{prefix}{key}".upper()

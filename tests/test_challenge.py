@@ -10,6 +10,8 @@ from aws4 import (
     InvalidHeaderError,
     MissingHeaderError,
     generate_challenge,
+    generate_signature,
+    generate_signing_key,
     validate_challenge,
 )
 
@@ -242,3 +244,38 @@ def test_generate_challenge_malformed_headers(headers, error):
             headers={"host": "localhost", **headers},
             content=None,
         )
+
+
+def test_validate_challenge_invalid_does_not_log_expected_signature(aws4_debug_logs):
+    string_to_sign = """AWS4-HMAC-SHA256
+20230809T010203Z
+20230809/ksa/service/aws4_request
+651c1a60e695ffb695a3eb972fe3a661c97d7fb573b8d0bbfb439a7879fd952e"""
+    challenge = Challenge(
+        algorithm="AWS4-HMAC-SHA256",
+        scope="20230809/ksa/service/aws4_request",
+        string_to_sign=string_to_sign,
+        signature="0" * 64,
+        access_key_id="AKIA0SYLV9QT8A6LKRD6",
+    )
+    with pytest.raises(Exception, match="Invalid signature"):
+        validate_challenge(challenge, "secret-key")
+
+    expected = generate_signature(
+        generate_signing_key("secret-key", "20230809", "ksa", "service", "AWS4"),
+        string_to_sign,
+    )
+    logs = aws4_debug_logs.getvalue()
+    assert "Signature mismatch" in logs
+    assert expected not in logs
+
+
+def test_validate_challenge_non_ascii_signature():
+    challenge = Challenge(
+        algorithm="AWS4-HMAC-SHA256",
+        scope="20230809/ksa/service/aws4_request",
+        string_to_sign="AWS4-HMAC-SHA256\n20230809T010203Z\n20230809/ksa/service/aws4_request\nhash",
+        signature="é" * 64,
+    )
+    with pytest.raises(Exception, match="Invalid signature"):
+        validate_challenge(challenge, "secret-key")
