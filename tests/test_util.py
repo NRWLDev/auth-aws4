@@ -8,11 +8,10 @@ from aws4 import (
     AWS4Exception,
     InvalidDateError,
     InvalidHeaderError,
-    _generate_canonical_request_hash,
+    _canonical_request_hash,
     _parse_authorization,
     _parse_credential,
     _parse_key_date,
-    _recreate_canonical_request_hash,
 )
 
 
@@ -72,8 +71,8 @@ def test_parse_key_date_missing():
         _parse_key_date(headers)
 
 
-def test_generate_canonical_request_hash():
-    request_hash, signed_headers = _generate_canonical_request_hash(
+def test_canonical_request_hash_signing():
+    request_hash, signed_headers = _canonical_request_hash(
         "GET",
         mock.Mock(path="/a/path", query=b"foo=bar"),
         {"foo": "hello    world", "BaZ": "wut", "Authorization": "xxx"},  # pragma: no-spell-check
@@ -84,16 +83,31 @@ def test_generate_canonical_request_hash():
     assert signed_headers == "baz;foo"
 
 
-def test_recreate_canonical_request_hash():
-    request_hash = _recreate_canonical_request_hash(
+def test_canonical_request_hash_validating():
+    request_hash, signed_headers = _canonical_request_hash(
         "GET",
         mock.Mock(path="/a/path", query=b"foo=bar"),
-        {"foo": "hello    world", "BaZ": "wut", "Authorization": "xxx"},  # pragma: no-spell-check
-        "baz;foo",
+        {"foo": "hello    world", "BaZ": "wut", "Authorization": "xxx", "extra": "unsigned"},  # pragma: no-spell-check
         "content-sha-256",
+        "baz;foo",
     )
 
     assert request_hash == "2a7fc799f682d7c56c49803400da06065ac615b78d592424902b44505fb57cc1"
+    assert signed_headers == "baz;foo"
+
+
+def test_canonical_request_hash_validating_missing_signed_header():
+    # The client's SignedHeaders is used as sent, so a signed header missing from the request changes the hash.
+    request_hash, signed_headers = _canonical_request_hash(
+        "GET",
+        mock.Mock(path="/a/path", query=b"foo=bar"),
+        {"foo": "hello    world"},
+        "content-sha-256",
+        "baz;foo",
+    )
+
+    assert request_hash != "2a7fc799f682d7c56c49803400da06065ac615b78d592424902b44505fb57cc1"
+    assert signed_headers == "baz;foo"
 
 
 @pytest.mark.parametrize(
